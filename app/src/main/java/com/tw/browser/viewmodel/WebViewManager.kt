@@ -91,6 +91,15 @@ class WebViewManager(
     private fun navStateOf(tabId: String): TwNavigationStateMachine =
         navStates.getOrPut(tabId) { TwNavigationStateMachine() }
 
+    /**
+     * A popup / target=_blank child window inherits the parent's user gesture.
+     * WebView does not propagate hasGesture() to the popup's first navigation, so without
+     * this the child tab looks gesture-less and verified app links never hand off from it.
+     */
+    fun markChildWindowUserGesture(tabId: String) {
+        navStateOf(tabId).onUserGesture(System.currentTimeMillis())
+    }
+
     fun markChildWindow(tabId: String) {
         tabIsChildWindow.add(tabId)
     }

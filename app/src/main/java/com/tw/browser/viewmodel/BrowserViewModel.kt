@@ -1313,6 +1313,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             settings = st.settings,
             darkMode = st.isDarkResolved,
         )
+        webViewManager.markChildWindowUserGesture(childId)
         _uiState.update {
             it.copy(
                 tabs = it.tabs + childTab,
