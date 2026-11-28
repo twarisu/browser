@@ -31,86 +31,75 @@ object SearchSuggestionsService {
         isIncognito: Boolean,
         remoteSuggestionsEnabled: Boolean = true,
         customSearchUrl: String = "",
-    ): List<OmniboxSuggestion> = withContext(Dispatchers.IO) {
-        val trimmed = query.replace("\n", "").replace("\r", "").trim()
+    ): List<OmniboxSuggestion> = withContext(Dispatchers.Default) {
+        val trimmed = query.replace("\n", " ").replace("\r", " ").trim()
+        val resolvedInput = TwUrlParser.resolveOmniboxInput(
+            trimmed, engine, true, customSearchUrl.ifBlank { null },
+        )
+
+        // Empty field: only the user's own recent history. No internal-page clutter.
         if (trimmed.isEmpty()) {
-            // Show deduplicated recent history + internal pages when Omnibox is empty (prevents LazyColumn duplicate-key crash!)
-            val recent = if (isIncognito) {
-                emptyList()
-            } else {
-                history
-                    .distinctBy { it.url }
-                    .take(5)
-                    .map {
-                        OmniboxSuggestion(it.title.ifBlank { it.url }, it.url, it.url, SuggestionType.HISTORY)
-                    }
-            }
-            return@withContext (recent + internalPages.take(3))
-                .distinctBy { "${it.type}_${it.text.lowercase()}_${it.targetUrl}" }
+            if (isIncognito) return@withContext emptyList()
+            return@withContext history
+                .filter { it.url.isNotBlank() }
+                .distinctBy { it.url }
+                .take(8)
+                .map { item ->
+                    OmniboxSuggestion(
+                        text = item.title.ifBlank { item.url },
+                        subtitle = item.url,
+                        targetUrl = item.url,
+                        type = SuggestionType.HISTORY,
+                    )
+                }
         }
 
-        val results = mutableListOf<OmniboxSuggestion>()
         val lower = trimmed.lowercase()
+        val results = mutableListOf<OmniboxSuggestion>()
 
-        // 1. Matching internal tw:// pages
-        if (lower.startsWith("tw:") || lower == "tw" || lower == "version" || lower == "dino" || lower == "flags") {
-            results += internalPages.filter {
-                it.text.contains(lower, ignoreCase = true) ||
-                    it.subtitle.contains(lower, ignoreCase = true)
-            }
-        }
-
-        // 2. Prioritize direct URL navigation when input looks like a domain/URL (prevents accidental search redirect)
-        val looksLikeUrl = TwUrlParser.isLikelyUrl(trimmed)
-        if (looksLikeUrl && !lower.startsWith("tw://")) {
-            val resolved = TwUrlParser.resolveOmniboxInput(trimmed, engine, true, customSearchUrl.ifBlank { null })
+        // A typed-in URL goes straight there.
+        if (TwUrlParser.isLikelyUrl(trimmed) && !lower.startsWith("tw://")) {
             results += OmniboxSuggestion(
                 text = trimmed,
-                subtitle = "Open $resolved",
-                targetUrl = resolved,
+                subtitle = resolvedInput,
+                targetUrl = resolvedInput,
                 type = SuggestionType.DIRECT_URL,
             )
         }
 
-        // 3. Local Bookmark matches
-        bookmarks.filter {
-            it.title.contains(trimmed, ignoreCase = true) || it.url.contains(trimmed, ignoreCase = true)
-        }.take(3).forEach { bm ->
-            results += OmniboxSuggestion(bm.title, bm.url, bm.url, SuggestionType.BOOKMARK)
+        // Internal pages only while the user is literally typing tw:
+        if (lower.startsWith("tw:")) {
+            results += internalPages.filter {
+                it.text.contains(lower, ignoreCase = true) ||
+                    it.subtitle.contains(lower, ignoreCase = true)
+            }
+            return@withContext results.distinctBy { it.targetUrl }
         }
 
-        // 4. Local History matches (suppressed in Incognito for privacy)
+        // The user's own history, matched. Nothing else is offered.
         if (!isIncognito) {
             history.filter {
-                it.title.contains(trimmed, ignoreCase = true) || it.url.contains(trimmed, ignoreCase = true)
-            }.distinctBy { it.url }.take(3).forEach { h ->
-                results += OmniboxSuggestion(h.title.ifBlank { h.url }, h.url, h.url, SuggestionType.HISTORY)
+                it.title.contains(trimmed, ignoreCase = true) ||
+                    it.url.contains(trimmed, ignoreCase = true)
+            }.distinctBy { it.url }.take(6).forEach { item ->
+                results += OmniboxSuggestion(
+                    text = item.title.ifBlank { item.url },
+                    subtitle = item.url,
+                    targetUrl = item.url,
+                    type = SuggestionType.HISTORY,
+                )
             }
         }
 
-        // 5. Live Search Engine Autocomplete (skipped when input is already a direct URL or disabled)
-        if (!looksLikeUrl && !lower.startsWith("tw://") && !isIncognito && remoteSuggestionsEnabled) {
-            val remote = fetchRemoteSuggestions(trimmed, engine)
-            remote.take(6).forEach { suggestion ->
-                if (results.none { it.text.equals(suggestion, ignoreCase = true) }) {
-                    results += OmniboxSuggestion(
-                        text = suggestion,
-                        subtitle = "${engine.displayName} Search",
-                        targetUrl = TwUrlParser.resolveOmniboxInput(suggestion, engine, true, customSearchUrl.ifBlank { null }),
-                        type = SuggestionType.SEARCH,
-                    )
-                }
-            }
-        } else if (!looksLikeUrl && !lower.startsWith("tw://")) {
-            results += OmniboxSuggestion(
-                text = trimmed,
-                subtitle = "Search with ${engine.displayName}" + if (isIncognito) " (Incognito)" else "",
-                targetUrl = TwUrlParser.resolveOmniboxInput(trimmed, engine, true, customSearchUrl.ifBlank { null }),
-                type = SuggestionType.SEARCH,
-            )
-        }
+        // Always end with the plain search action.
+        results += OmniboxSuggestion(
+            text = trimmed,
+            subtitle = "Search with ${engine.displayName}",
+            targetUrl = resolvedInput,
+            type = SuggestionType.SEARCH,
+        )
 
-        results.distinctBy { "${it.type}_${it.text.lowercase()}" }.take(10)
+        results.distinctBy { "${it.type}_${it.text.lowercase()}" }.take(9)
     }
 
     private fun fetchRemoteSuggestions(query: String, engine: TwUrlParser.SearchEngine): List<String> {

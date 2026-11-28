@@ -195,6 +195,7 @@ data class BrowserSettings(
     val confirmCloseAllTabs: Boolean = true,
     val showDownloadBanner: Boolean = true,
     val askBeforeExternalApp: Boolean = false,
+    val hasCompletedOnboarding: Boolean = false,
     val stayInBrowserForSameSite: Boolean = false,
     val appLinkOverrides: Map<String, AppLinkOverride> = emptyMap(),
     val javaScriptEnabled: Boolean = true,

@@ -94,6 +94,7 @@ import com.tw.browser.ui.screens.HistoryScreen
 import com.tw.browser.ui.screens.IncognitoNewTabPage
 import com.tw.browser.ui.screens.RecentTabsScreen
 import com.tw.browser.ui.screens.SettingsScreen
+import com.tw.browser.ui.screens.TwOnboardingScreen
 import com.tw.browser.ui.screens.StandardNewTabPage
 import com.tw.browser.ui.theme.ThemeMode
 import com.tw.browser.ui.theme.TwBrowserTheme
@@ -134,6 +135,17 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun TwBrowserApp(viewModel: BrowserViewModel) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+
+    // First run: welcome + search engine choice, before the browser shell is built.
+    if (!state.settings.hasCompletedOnboarding) {
+        TwBrowserTheme(
+            themeMode = state.settings.themeMode,
+            accentTheme = state.settings.accentTheme,
+        ) {
+            TwOnboardingScreen(onFinish = { engine -> viewModel.completeOnboarding(engine) })
+        }
+        return
+    }
     val context = LocalContext.current
     val view = LocalView.current
     val snackbarHostState = remember { SnackbarHostState() }
@@ -501,6 +513,7 @@ fun TwBrowserApp(viewModel: BrowserViewModel) {
                         }
                     },
                     onAppendSuggestion = { text -> viewModel.updateOmniboxQuery("$text ") },
+                    onDeleteHistoryItem = viewModel::deleteHistoryByUrl,
                     onVoiceSearchClick = launchVoiceSearch,
                     onCopyCurrentUrl = copyToClipboard,
                     onShareCurrentUrl = { url -> shareText(activeTab?.title ?: "TW BROWSER", url) },

@@ -174,8 +174,10 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         }
         viewModelScope.launch {
             repo.passwordsFlow.collect { list ->
-                val decrypted = list.map { item ->
-                    item.copy(password = TwNativeCore.decryptVaultValue(item.password, item.site))
+                val decrypted = withContext(Dispatchers.Default) {
+                    list.map { item ->
+                        item.copy(password = TwNativeCore.decryptVaultValue(item.password, item.site))
+                    }
                 }
                 _uiState.update { it.copy(savedPasswords = decrypted) }
             }
@@ -930,6 +932,21 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch { repo.saveBookmarks(updated) }
     }
 
+    fun deleteHistoryByUrl(url: String) {
+        val item = _uiState.value.history.firstOrNull { it.url == url } ?: return
+        deleteHistoryItem(item.id)
+        _uiState.update { st -> st.copy(history = st.history.filterNot { it.id == item.id }) }
+    }
+
+    fun completeOnboarding(engineName: String) {
+        updateSettings {
+            it.copy(
+                hasCompletedOnboarding = true,
+                searchEngineName = engineName,
+            )
+        }
+    }
+
     fun deleteHistoryItem(id: String) {
         val updated = _uiState.value.history.filterNot { it.id == id }
         viewModelScope.launch { repo.saveHistory(updated) }
@@ -1233,6 +1250,10 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     }
 
     override fun onProgressChanged(tabId: String, progress: Int) {
+        // WebView fires this dozens of times per page load. Each update recomposes the whole
+        // browser shell, so ignore small steps in the middle of the bar.
+        val current = _uiState.value.tabs.firstOrNull { it.id == tabId } ?: return
+        if (progress in 11..99 && kotlin.math.abs(progress - current.progress) < 10) return
         updateTab(tabId) {
             it.copy(
                 progress = progress,

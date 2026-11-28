@@ -6,7 +6,10 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -36,48 +39,64 @@ class BrowserPreferencesRepository(private val context: Context) {
             runCatching { json.decodeFromString<BrowserSettings>(raw) }.getOrNull()
         } ?: BrowserSettings()
     }
+        .distinctUntilChanged()
+        .flowOn(Dispatchers.Default)
 
     val bookmarksFlow: Flow<List<BookmarkItem>> = context.browserDataStore.data.map { prefs ->
         prefs[Keys.BOOKMARKS]?.let { raw ->
             runCatching { json.decodeFromString<List<BookmarkItem>>(raw) }.getOrNull()
         } ?: DefaultBrowserContent.defaultBookmarks
     }
+        .distinctUntilChanged()
+        .flowOn(Dispatchers.Default)
 
     val historyFlow: Flow<List<HistoryItem>> = context.browserDataStore.data.map { prefs ->
         prefs[Keys.HISTORY]?.let { raw ->
             runCatching { json.decodeFromString<List<HistoryItem>>(raw) }.getOrNull()
         } ?: emptyList()
     }
+        .distinctUntilChanged()
+        .flowOn(Dispatchers.Default)
 
     val downloadsFlow: Flow<List<DownloadItem>> = context.browserDataStore.data.map { prefs ->
         prefs[Keys.DOWNLOADS]?.let { raw ->
             runCatching { json.decodeFromString<List<DownloadItem>>(raw) }.getOrNull()
         } ?: emptyList()
     }
+        .distinctUntilChanged()
+        .flowOn(Dispatchers.Default)
 
     val shortcutsFlow: Flow<List<QuickShortcut>> = context.browserDataStore.data.map { prefs ->
         prefs[Keys.SHORTCUTS]?.let { raw ->
             runCatching { json.decodeFromString<List<QuickShortcut>>(raw) }.getOrNull()
         } ?: DefaultBrowserContent.defaultShortcuts
     }
+        .distinctUntilChanged()
+        .flowOn(Dispatchers.Default)
 
     val recentClosedFlow: Flow<List<HistoryItem>> = context.browserDataStore.data.map { prefs ->
         prefs[Keys.RECENT_CLOSED]?.let { raw ->
             runCatching { json.decodeFromString<List<HistoryItem>>(raw) }.getOrNull()
         } ?: emptyList()
     }
+        .distinctUntilChanged()
+        .flowOn(Dispatchers.Default)
 
     val passwordsFlow: Flow<List<SavedPasswordItem>> = context.browserDataStore.data.map { prefs ->
         prefs[Keys.PASSWORDS]?.let { raw ->
             runCatching { json.decodeFromString<List<SavedPasswordItem>>(raw) }.getOrNull()
         } ?: emptyList()
     }
+        .distinctUntilChanged()
+        .flowOn(Dispatchers.Default)
 
     val addressesFlow: Flow<List<SavedAddressItem>> = context.browserDataStore.data.map { prefs ->
         prefs[Keys.ADDRESSES]?.let { raw ->
             runCatching { json.decodeFromString<List<SavedAddressItem>>(raw) }.getOrNull()
         } ?: emptyList()
     }
+        .distinctUntilChanged()
+        .flowOn(Dispatchers.Default)
 
     suspend fun saveSettings(settings: BrowserSettings) {
         context.browserDataStore.edit { it[Keys.SETTINGS] = json.encodeToString(settings) }

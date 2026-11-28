@@ -936,7 +936,29 @@ public final class TwExternalNavigationHandler {
     }
 
     @NonNull
+    private static final Object BROWSER_CACHE_LOCK = new Object();
+    private static Set<String> sBrowserCache = null;
+    private static long sBrowserCacheAt = 0L;
+    private static final long BROWSER_CACHE_TTL_MS = 120_000L;
+
     private static Set<String> queryGenericBrowserPackages(@NonNull Context context, @NonNull PackageManager pm) {
+        // Called on every main-frame navigation; the answer changes only on install/uninstall,
+        // so keep it for two minutes instead of doing reflection + two queries each time.
+        synchronized (BROWSER_CACHE_LOCK) {
+            long now = System.currentTimeMillis();
+            if (sBrowserCache != null && (now - sBrowserCacheAt) < BROWSER_CACHE_TTL_MS) {
+                return sBrowserCache;
+            }
+        }
+        Set<String> computed = computeGenericBrowserPackages(context, pm);
+        synchronized (BROWSER_CACHE_LOCK) {
+            sBrowserCache = computed;
+            sBrowserCacheAt = System.currentTimeMillis();
+        }
+        return computed;
+    }
+
+    private static Set<String> computeGenericBrowserPackages(@NonNull Context context, @NonNull PackageManager pm) {
         Set<String> browsers = new HashSet<>();
         browsers.add(context.getPackageName());
 

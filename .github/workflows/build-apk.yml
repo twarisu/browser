@@ -55,6 +55,11 @@ jobs:
           mkdir -p out
           cp app/build/outputs/apk/debug/app-debug.apk out/tw-browser-debug-universal.apk
 
+      - name: Build release APK (R8 optimised)
+        run: |
+          gradle --no-daemon --stacktrace assembleRelease
+          cp app/build/outputs/apk/release/app-release.apk out/tw-browser-release-universal.apk || true
+
       - name: Build per-ABI APKs
         run: |
           gradle --no-daemon --stacktrace assembleDebug -PabiFilter=all

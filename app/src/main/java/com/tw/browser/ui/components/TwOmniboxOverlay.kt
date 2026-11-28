@@ -1,7 +1,9 @@
 package com.tw.browser.ui.components
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -61,6 +63,7 @@ import com.tw.browser.data.OmniboxSuggestion
 import com.tw.browser.data.SuggestionType
 import kotlinx.coroutines.delay
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun TwOmniboxOverlay(
     query: String,
@@ -71,6 +74,7 @@ fun TwOmniboxOverlay(
     onSubmit: (String) -> Unit,
     onSuggestionClick: (OmniboxSuggestion) -> Unit,
     onAppendSuggestion: (String) -> Unit,
+    onDeleteHistoryItem: (String) -> Unit,
     onVoiceSearchClick: () -> Unit,
     onCopyCurrentUrl: (String) -> Unit,
     onShareCurrentUrl: (String) -> Unit,
@@ -249,7 +253,14 @@ fun TwOmniboxOverlay(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable { onSuggestionClick(item) }
+                            .combinedClickable(
+                                onClick = { onSuggestionClick(item) },
+                                onLongClick = {
+                                    if (item.type == SuggestionType.HISTORY) {
+                                        onDeleteHistoryItem(item.targetUrl)
+                                    }
+                                },
+                            )
                             .padding(horizontal = 16.dp, vertical = 11.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
