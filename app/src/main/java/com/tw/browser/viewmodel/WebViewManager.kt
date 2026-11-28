@@ -339,7 +339,9 @@ class WebViewManager(
 
                     return when (navResult.decision) {
                         TwExternalNavigationHandler.Decision.STAY_IN_BROWSER -> {
-                            if (reqUrl.startsWith("https://") && hasUserGesture && !isOmniboxDirectLoad) {
+                            if (reqUrl.startsWith("https://") && hasUserGesture && !isOmniboxDirectLoad &&
+                                TwExternalNavigationHandler.LAST_RAW > 1
+                            ) {
                                 callbacks.onDebugNote(
                                     "TW stay: chain=$wasChainUserInitiated gesture=$hasUserGesture " +
                                         "redirect=${request.isRedirect} " +
