@@ -37,6 +37,25 @@ android {
         }
     }
 
+    // Opt-in per-ABI APK splits, used only by CI:
+    //   ./gradlew assembleDebug -PabiFilter=arm64-v8a
+    //   ./gradlew assembleDebug -PabiFilter=all
+    // Normal local builds are untouched (property absent -> splits disabled).
+    (project.findProperty("abiFilter") as String?)?.let { abi ->
+        splits {
+            abi {
+                isEnable = true
+                reset()
+                if (abi == "all") {
+                    include("arm64-v8a", "armeabi-v7a", "x86_64", "x86")
+                } else {
+                    include(abi)
+                }
+                isUniversalApk = false
+            }
+        }
+    }
+
     packaging {
         jniLibs {
             useLegacyPackaging = true

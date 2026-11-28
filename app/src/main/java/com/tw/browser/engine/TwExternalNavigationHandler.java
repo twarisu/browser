@@ -666,21 +666,36 @@ public final class TwExternalNavigationHandler {
                 return results;
             }
 
-            Set<String> seenPackages = new HashSet<>();
+            // Collect one entry per package, exported only.
+            Map<String, AppCandidate> byPackage = new LinkedHashMap<>();
             for (ResolveInfo info : candidates) {
                 if (info == null || info.activityInfo == null) continue;
                 String pkg = info.activityInfo.packageName;
                 if (pkg == null || pkg.isEmpty() || pkg.equals(context.getPackageName())) continue;
-                if (browserPackages.contains(pkg) || !info.activityInfo.exported) continue;
-                if (!seenPackages.add(pkg)) continue;
+                if (!info.activityInfo.exported) continue;
+                if (byPackage.containsKey(pkg)) continue;
 
                 TwAppLinkVerifier.LinkState state = TwAppLinkVerifier.verify(context, pkg, host);
-                String label = loadAppLabel(pm, info);
-                Intent launch = buildSafeExternalIntent(context, uri, pkg);
-                results.add(new AppCandidate(pkg, label, state, launch));
+                byPackage.put(pkg, new AppCandidate(
+                        pkg, loadAppLabel(pm, info), state, buildSafeExternalIntent(context, uri, pkg)));
             }
 
-            // Rank VERIFIED first, then SELECTED, then UNKNOWN, then UNVERIFIED
+            // Split into genuinely verified handlers and everything else.
+            // A verified App Link ALWAYS wins: an unverified app that merely declares a broad
+            // https filter (downloaders, link savers) must never be offered over the real app.
+            List<AppCandidate> verified = new ArrayList<>();
+            List<AppCandidate> others = new ArrayList<>();
+            for (AppCandidate candidate : byPackage.values()) {
+                if (candidate.linkState == TwAppLinkVerifier.LinkState.VERIFIED
+                        || candidate.linkState == TwAppLinkVerifier.LinkState.SELECTED) {
+                    verified.add(candidate);
+                } else if (!browserPackages.contains(candidate.packageName)) {
+                    others.add(candidate);
+                }
+            }
+
+            results = verified.isEmpty() ? others : verified;
+
             Collections.sort(results, new Comparator<AppCandidate>() {
                 @Override
                 public int compare(AppCandidate a, AppCandidate b) {
