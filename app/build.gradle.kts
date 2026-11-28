@@ -18,8 +18,11 @@ android {
         versionCode = 3000
         versionName = "V3.0"
 
-        ndk {
-            abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64", "x86")
+        // abiFilters and splits.abi cannot coexist; the split build omits abiFilters.
+        if (project.findProperty("abiFilter") == null) {
+            ndk {
+                abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64", "x86")
+            }
         }
 
         externalNativeBuild {
