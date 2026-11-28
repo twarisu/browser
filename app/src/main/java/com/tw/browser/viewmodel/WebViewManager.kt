@@ -342,7 +342,8 @@ class WebViewManager(
                             if (reqUrl.startsWith("https://") && hasUserGesture && !isOmniboxDirectLoad) {
                                 callbacks.onDebugNote(
                                     "TW stay: chain=$wasChainUserInitiated gesture=$hasUserGesture " +
-                                        "redirect=${request.isRedirect} bf=${navState.isNavigatingBackOrForward}",
+                                        "redirect=${request.isRedirect} " +
+                                        "why=${TwExternalNavigationHandler.LAST_REASON}",
                                 )
                             }
                             false

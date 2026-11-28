@@ -130,6 +130,9 @@ public final class TwExternalNavigationHandler {
     }
 
     // Per-tab bounce-back loop guard (1500ms same-URL window) + session no-handoff set
+    /** Debug breadcrumb: why the last https link stayed in the browser. */
+    @NonNull public static volatile String LAST_REASON = "";
+
     private static final Object LOOP_LOCK = new Object();
     private static final Map<String, String> sLastHandoffUrl = new HashMap<>();
     private static final Map<String, Long> sLastHandoffMs = new HashMap<>();
@@ -274,11 +277,13 @@ public final class TwExternalNavigationHandler {
             // 3. HTTPS Verified App Links & Specialized Deep Links
             if ("https".equals(scheme)) {
                 if (isOmniboxDirectLoad || isBackForwardOrReload) {
+                    LAST_REASON = "omnibox=" + isOmniboxDirectLoad + " bf=" + isBackForwardOrReload;
                     return stay(url);
                 }
                 // Strictly require that the navigation chain was started by a real user gesture
                 // (a JS-initiated 302 redirect has wasChainUserInitiated == false and stays in browser)
                 if (!wasChainUserInitiated) {
+                    LAST_REASON = "no_gesture";
                     return stay(url);
                 }
                 // Optional Safari-like stay-in-browser for same-site links (default FALSE = Chrome behaviour)
@@ -287,6 +292,7 @@ public final class TwExternalNavigationHandler {
                     String targetHost = TwUrlParser.extractRawHost(url);
                     if (!currentHost.isEmpty() && !targetHost.isEmpty()
                             && TwUrlParser.sameRegistrableDomain(currentHost, targetHost)) {
+                        LAST_REASON = "same_site_setting";
                         return stay(url);
                     }
                 }
@@ -325,8 +331,10 @@ public final class TwExternalNavigationHandler {
 
         List<AppCandidate> allCandidates = findAllNonBrowserHandlers(context, pm, uri, host);
         if (allCandidates.isEmpty()) {
+            LAST_REASON = "no_candidates host=" + host;
             return stay(url);
         }
+        LAST_REASON = "candidates=" + allCandidates.size();
 
         // Apply per-(pkg|host) overrides: NEVER drops candidate from handoff completely
         List<AppCandidate> eligible = new ArrayList<>();
@@ -341,7 +349,7 @@ public final class TwExternalNavigationHandler {
         }
 
         if (eligible.isEmpty()) {
-            // User set NEVER for all handlers of this host -> stay in browser
+            LAST_REASON = "all_never";
             return stay(url);
         }
 
@@ -379,6 +387,7 @@ public final class TwExternalNavigationHandler {
                 && !askBeforeExternalApp;
 
         if (canAutoLaunch) {
+            LAST_REASON = "launching " + only.packageName;
             if (safeLaunch(context, only.launchIntent)) {
                 return new NavigationResult(
                         Decision.LAUNCHED_EXTERNAL,
@@ -392,6 +401,7 @@ public final class TwExternalNavigationHandler {
                         false
                 );
             }
+            LAST_REASON = "launch_failed " + only.packageName;
             return stay(url);
         }
 
