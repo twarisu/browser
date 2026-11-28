@@ -780,10 +780,20 @@ public final class TwExternalNavigationHandler {
         // 1. Whatever holds the system browser role is a browser, full stop.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             try {
-                android.app.role.RoleManager rm = context.getSystemService(android.app.role.RoleManager.class);
-                if (rm != null && rm.isRoleAvailable(android.app.role.RoleManager.ROLE_BROWSER)
-                        && rm.isRoleHeld(android.app.role.RoleManager.ROLE_BROWSER)) {
-                    browsers.addAll(rm.getRoleHolders(android.app.role.RoleManager.ROLE_BROWSER));
+                Object rm = context.getSystemService("role");
+                if (rm != null) {
+                    Class<?> rmClass = rm.getClass();
+                    java.lang.reflect.Field roleField = rmClass.getField("ROLE_BROWSER");
+                    Object roleName = roleField.get(null);
+                    java.lang.reflect.Method getHolders = rmClass.getMethod("getRoleHolders", String.class);
+                    Object holders = getHolders.invoke(rm, roleName);
+                    if (holders instanceof List) {
+                        for (Object holder : (List<?>) holders) {
+                            if (holder instanceof String) {
+                                browsers.add((String) holder);
+                            }
+                        }
+                    }
                 }
             } catch (Throwable ignored) {
             }
