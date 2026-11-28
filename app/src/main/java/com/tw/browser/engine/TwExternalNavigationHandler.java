@@ -611,6 +611,79 @@ public final class TwExternalNavigationHandler {
         );
     }
 
+    private static final Object VERIFIED_LOCK = new Object();
+    private static final Map<String, List<AppCandidate>> sVerifiedHostCache = new HashMap<>();
+
+    /**
+     * Authoritative App Link lookup: ask DomainVerificationManager which installed package actually
+     * OWNS this host. This does not depend on queryIntentActivities(), which silently omits packages
+     * (and is why a downloader like Snaptube could outrank the real app).
+     */
+    @NonNull
+    private static List<AppCandidate> findVerifiedAppLinkHandlers(
+            @NonNull Context context,
+            @NonNull PackageManager pm,
+            @NonNull Uri uri,
+            @NonNull String host
+    ) {
+        if (host.isEmpty()) {
+            return Collections.emptyList();
+        }
+        synchronized (VERIFIED_LOCK) {
+            List<AppCandidate> cached = sVerifiedHostCache.get(host);
+            if (cached != null) {
+                return cached;
+            }
+        }
+
+        List<AppCandidate> found = new ArrayList<>();
+        try {
+            String bare = host.startsWith("www.") ? host.substring(4) : host;
+            List<android.content.pm.ApplicationInfo> apps = pm.getInstalledApplications(0);
+            for (android.content.pm.ApplicationInfo ai : apps) {
+                if (ai == null || ai.packageName == null || ai.packageName.isEmpty()) continue;
+                if (ai.packageName.equals(context.getPackageName())) continue;
+
+                Map<String, TwAppLinkVerifier.LinkState> states =
+                        TwAppLinkVerifier.getPackageDomainStates(context, ai.packageName);
+                if (states.isEmpty()) continue;
+
+                TwAppLinkVerifier.LinkState state = states.get(host);
+                if (state == null) {
+                    state = states.get(bare);
+                }
+                if (state == null) continue;
+                if (state != TwAppLinkVerifier.LinkState.VERIFIED
+                        && state != TwAppLinkVerifier.LinkState.SELECTED) {
+                    continue;
+                }
+
+                String label;
+                try {
+                    label = String.valueOf(pm.getApplicationLabel(ai));
+                } catch (Throwable t) {
+                    label = ai.packageName;
+                }
+                found.add(new AppCandidate(ai.packageName, label, state,
+                        buildSafeExternalIntent(context, uri, ai.packageName)));
+            }
+            Collections.sort(found, new Comparator<AppCandidate>() {
+                @Override
+                public int compare(AppCandidate a, AppCandidate b) {
+                    int rankDiff = rankOf(a.linkState) - rankOf(b.linkState);
+                    if (rankDiff != 0) return rankDiff;
+                    return a.label.compareToIgnoreCase(b.label);
+                }
+            });
+        } catch (Throwable ignored) {
+        }
+
+        synchronized (VERIFIED_LOCK) {
+            sVerifiedHostCache.put(host, found);
+        }
+        return found;
+    }
+
     /**
      * Asks the system for the single best activity for this exact URL and wraps it as a candidate.
      * Used only when the broader query returns nothing.
@@ -656,6 +729,14 @@ public final class TwExternalNavigationHandler {
     ) {
         List<AppCandidate> results = new ArrayList<>();
         try {
+            // 1. The package that actually OWNS this host wins, always.
+            List<AppCandidate> verifiedOwners = findVerifiedAppLinkHandlers(context, pm, uri, host);
+            if (!verifiedOwners.isEmpty()) {
+                LAST_RAW = verifiedOwners.size();
+                return verifiedOwners;
+            }
+
+            // 2. No verified owner: fall back to declared handlers, excluding browsers.
             Set<String> browserPackages = queryGenericBrowserPackages(context, pm);
             Intent targetIntent = new Intent(Intent.ACTION_VIEW, uri);
             targetIntent.addCategory(Intent.CATEGORY_BROWSABLE);
