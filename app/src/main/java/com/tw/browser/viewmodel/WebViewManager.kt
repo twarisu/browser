@@ -343,7 +343,7 @@ class WebViewManager(
                                 callbacks.onDebugNote(
                                     "TW stay: chain=$wasChainUserInitiated gesture=$hasUserGesture " +
                                         "redirect=${request.isRedirect} " +
-                                        "why=${TwExternalNavigationHandler.LAST_REASON}",
+                                        "why=${TwExternalNavigationHandler.LAST_REASON} raw=${TwExternalNavigationHandler.LAST_RAW}",
                                 )
                             }
                             false

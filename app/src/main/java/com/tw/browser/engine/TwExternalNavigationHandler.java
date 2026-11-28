@@ -132,6 +132,7 @@ public final class TwExternalNavigationHandler {
     // Per-tab bounce-back loop guard (1500ms same-URL window) + session no-handoff set
     /** Debug breadcrumb: why the last https link stayed in the browser. */
     @NonNull public static volatile String LAST_REASON = "";
+    public static volatile int LAST_RAW = 0;
 
     private static final Object LOOP_LOCK = new Object();
     private static final Map<String, String> sLastHandoffUrl = new HashMap<>();
@@ -331,7 +332,16 @@ public final class TwExternalNavigationHandler {
 
         List<AppCandidate> allCandidates = findAllNonBrowserHandlers(context, pm, uri, host);
         if (allCandidates.isEmpty()) {
-            LAST_REASON = "no_candidates host=" + host;
+            // Last resort: let the system pick the single best handler for this exact URL.
+            // Catches apps whose App Link filter the generic query does not surface.
+            AppCandidate fallback = resolveFallbackCandidate(context, pm, uri, host);
+            if (fallback != null) {
+                allCandidates = new ArrayList<>();
+                allCandidates.add(fallback);
+            }
+        }
+        if (allCandidates.isEmpty()) {
+            LAST_REASON = "no_candidates host=" + host + " raw=" + LAST_RAW;
             return stay(url);
         }
         LAST_REASON = "candidates=" + allCandidates.size();
@@ -602,6 +612,39 @@ public final class TwExternalNavigationHandler {
     }
 
     /**
+     * Asks the system for the single best activity for this exact URL and wraps it as a candidate.
+     * Used only when the broader query returns nothing.
+     */
+    @Nullable
+    private static AppCandidate resolveFallbackCandidate(
+            @NonNull Context context,
+            @NonNull PackageManager pm,
+            @NonNull Uri uri,
+            @NonNull String host
+    ) {
+        try {
+            Intent probe = new Intent(Intent.ACTION_VIEW, uri);
+            probe.addCategory(Intent.CATEGORY_BROWSABLE);
+            ResolveInfo resolved = pm.resolveActivity(probe, 0);
+            if (resolved == null || resolved.activityInfo == null) {
+                return null;
+            }
+            String pkg = resolved.activityInfo.packageName;
+            if (pkg == null || pkg.isEmpty() || pkg.equals(context.getPackageName())) {
+                return null;
+            }
+            if (queryGenericBrowserPackages(context, pm).contains(pkg)) {
+                return null;
+            }
+            TwAppLinkVerifier.LinkState state = TwAppLinkVerifier.verify(context, pkg, host);
+            return new AppCandidate(pkg, loadAppLabel(pm, resolved), state,
+                    buildSafeExternalIntent(context, uri, pkg));
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    /**
      * Returns ALL exported non-browser packages matching this URI, ranked with VERIFIED first.
      */
     @NonNull
@@ -618,6 +661,7 @@ public final class TwExternalNavigationHandler {
             targetIntent.addCategory(Intent.CATEGORY_BROWSABLE);
 
             List<ResolveInfo> candidates = queryActivitiesCompat(pm, targetIntent);
+            LAST_RAW = candidates == null ? 0 : candidates.size();
             if (candidates == null || candidates.isEmpty()) {
                 return results;
             }
@@ -732,15 +776,28 @@ public final class TwExternalNavigationHandler {
     private static Set<String> queryGenericBrowserPackages(@NonNull Context context, @NonNull PackageManager pm) {
         Set<String> browsers = new HashSet<>();
         browsers.add(context.getPackageName());
+
+        // 1. Whatever holds the system browser role is a browser, full stop.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            try {
+                android.app.role.RoleManager rm = context.getSystemService(android.app.role.RoleManager.class);
+                if (rm != null && rm.isRoleAvailable(android.app.role.RoleManager.ROLE_BROWSER)
+                        && rm.isRoleHeld(android.app.role.RoleManager.ROLE_BROWSER)) {
+                    browsers.addAll(rm.getRoleHolders(android.app.role.RoleManager.ROLE_BROWSER));
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+
+        // 2. A browser answers the neutral probe over BOTH http and https.
+        //    A normal app (YouTube, Instagram, ...) only claims https for its own hosts,
+        //    so requiring both keeps app links from being misclassified as browsers.
         try {
-            Intent genericProbe = new Intent(Intent.ACTION_VIEW, Uri.parse("https://www.example.com/"));
-            genericProbe.addCategory(Intent.CATEGORY_BROWSABLE);
-            List<ResolveInfo> genericHandlers = queryActivitiesCompat(pm, genericProbe);
-            if (genericHandlers != null) {
-                for (ResolveInfo info : genericHandlers) {
-                    if (info != null && info.activityInfo != null && info.activityInfo.packageName != null) {
-                        browsers.add(info.activityInfo.packageName);
-                    }
+            Set<String> overHttp = packagesFor(pm, "http://www.example.com/");
+            Set<String> overHttps = packagesFor(pm, "https://www.example.com/");
+            for (String pkg : overHttp) {
+                if (overHttps.contains(pkg)) {
+                    browsers.add(pkg);
                 }
             }
         } catch (Throwable ignored) {
@@ -748,13 +805,43 @@ public final class TwExternalNavigationHandler {
         return browsers;
     }
 
+    @NonNull
+    private static Set<String> packagesFor(@NonNull PackageManager pm, @NonNull String probeUrl) {
+        Set<String> packages = new HashSet<>();
+        try {
+            Intent probe = new Intent(Intent.ACTION_VIEW, Uri.parse(probeUrl));
+            probe.addCategory(Intent.CATEGORY_BROWSABLE);
+            List<ResolveInfo> handlers = queryActivitiesCompat(pm, probe);
+            if (handlers != null) {
+                for (ResolveInfo info : handlers) {
+                    if (info != null && info.activityInfo != null && info.activityInfo.packageName != null) {
+                        packages.add(info.activityInfo.packageName);
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return packages;
+    }
+
     @Nullable
     private static List<ResolveInfo> queryActivitiesCompat(@NonNull PackageManager pm, @NonNull Intent intent) {
-        int flags = PackageManager.MATCH_DEFAULT_ONLY;
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            flags |= PackageManager.MATCH_ALL;
+        // Deliberately NOT using MATCH_DEFAULT_ONLY: several real App Link filters omit
+        // CATEGORY_DEFAULT, and MATCH_ALL is a no-op on modern Android. We filter for
+        // exported / non-browser / not-self ourselves right after the query.
+        try {
+            List<ResolveInfo> all = pm.queryIntentActivities(intent, 0);
+            if (all != null && !all.isEmpty()) {
+                return all;
+            }
+        } catch (Throwable ignored) {
         }
-        return pm.queryIntentActivities(intent, flags);
+        try {
+            List<ResolveInfo> fallback = pm.queryIntentActivities(intent, PackageManager.MATCH_DEFAULT_ONLY);
+            return fallback != null ? fallback : Collections.<ResolveInfo>emptyList();
+        } catch (Throwable ignored) {
+            return Collections.emptyList();
+        }
     }
 
     @NonNull
