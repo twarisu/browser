@@ -2,6 +2,7 @@ package com.tw.browser.engine;
 
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.net.Uri;
@@ -65,6 +66,8 @@ public final class TwExternalNavigationHandler {
         @NonNull public final String label;
         @NonNull public final TwAppLinkVerifier.LinkState linkState;
         @NonNull public final Intent launchIntent;
+        /** True when the app's matching intent filter names this exact host (not just the scheme). */
+        public final boolean hostSpecific;
 
         public AppCandidate(
                 @NonNull String packageName,
@@ -72,10 +75,21 @@ public final class TwExternalNavigationHandler {
                 @NonNull TwAppLinkVerifier.LinkState linkState,
                 @NonNull Intent launchIntent
         ) {
+            this(packageName, label, linkState, launchIntent, false);
+        }
+
+        public AppCandidate(
+                @NonNull String packageName,
+                @NonNull String label,
+                @NonNull TwAppLinkVerifier.LinkState linkState,
+                @NonNull Intent launchIntent,
+                boolean hostSpecific
+        ) {
             this.packageName = packageName;
             this.label = label;
             this.linkState = linkState;
             this.launchIntent = launchIntent;
+            this.hostSpecific = hostSpecific;
         }
     }
 
@@ -390,7 +404,8 @@ public final class TwExternalNavigationHandler {
         // no verification API at all (API < 31) - Chrome behaves the same way there.
         boolean trustedState = only.linkState == TwAppLinkVerifier.LinkState.VERIFIED
                 || only.linkState == TwAppLinkVerifier.LinkState.SELECTED
-                || only.linkState == TwAppLinkVerifier.LinkState.UNKNOWN;
+                || only.linkState == TwAppLinkVerifier.LinkState.UNKNOWN
+                || only.hostSpecific;
         boolean canAutoLaunch = trustedState
                 && "ALWAYS".equals(mode)
                 && !isIncognito
@@ -709,9 +724,15 @@ public final class TwExternalNavigationHandler {
             if (queryGenericBrowserPackages(context, pm).contains(pkg)) {
                 return null;
             }
+            int spec = hostSpecificity(resolved, host);
+            // On Android 12+ an app that only matched by scheme (downloaders, link savers)
+            // must never be offered as the handler for a specific site.
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && spec < 2) {
+                return null;
+            }
             TwAppLinkVerifier.LinkState state = TwAppLinkVerifier.verify(context, pkg, host);
             return new AppCandidate(pkg, loadAppLabel(pm, resolved), state,
-                    buildSafeExternalIntent(context, uri, pkg));
+                    buildSafeExternalIntent(context, uri, pkg), spec >= 2);
         } catch (Throwable ignored) {
             return null;
         }
@@ -721,6 +742,34 @@ public final class TwExternalNavigationHandler {
      * Returns ALL exported non-browser packages matching this URI, ranked with VERIFIED first.
      */
     @NonNull
+    /**
+     * How specifically does this app claim the URL?
+     * 2 = its filter names this exact host (the real owner, e.g. YouTube for www.youtube.com)
+     * 1 = it matched by scheme alone (broad "any https link" filters used by downloaders)
+     * 0 = unknown
+     */
+    private static int hostSpecificity(@Nullable ResolveInfo info, @NonNull String host) {
+        if (info == null || info.filter == null) return 0;
+        try {
+            int authorities = info.filter.countDataAuthorities();
+            String target = host.toLowerCase(Locale.US);
+            String bare = target.startsWith("www.") ? target.substring(4) : target;
+            for (int i = 0; i < authorities; i++) {
+                IntentFilter.AuthorityEntry entry = info.filter.getDataAuthority(i);
+                if (entry == null || entry.getHost() == null) continue;
+                String declared = entry.getHost().toLowerCase(Locale.US);
+                if (declared.equals(target) || declared.equals(bare)) return 2;
+                if (declared.startsWith("*.")) {
+                    String suffix = declared.substring(1);
+                    if (target.endsWith(suffix) || bare.endsWith(suffix)) return 2;
+                }
+            }
+            if (authorities == 0) return 1;
+        } catch (Throwable ignored) {
+        }
+        return 0;
+    }
+
     public static List<AppCandidate> findAllNonBrowserHandlers(
             @NonNull Context context,
             @NonNull PackageManager pm,
@@ -729,14 +778,6 @@ public final class TwExternalNavigationHandler {
     ) {
         List<AppCandidate> results = new ArrayList<>();
         try {
-            // 1. The package that actually OWNS this host wins, always.
-            List<AppCandidate> verifiedOwners = findVerifiedAppLinkHandlers(context, pm, uri, host);
-            if (!verifiedOwners.isEmpty()) {
-                LAST_RAW = verifiedOwners.size();
-                return verifiedOwners;
-            }
-
-            // 2. No verified owner: fall back to declared handlers, excluding browsers.
             Set<String> browserPackages = queryGenericBrowserPackages(context, pm);
             Intent targetIntent = new Intent(Intent.ACTION_VIEW, uri);
             targetIntent.addCategory(Intent.CATEGORY_BROWSABLE);
@@ -747,39 +788,65 @@ public final class TwExternalNavigationHandler {
                 return results;
             }
 
-            // Collect one entry per package, exported only.
-            Map<String, AppCandidate> byPackage = new LinkedHashMap<>();
+            // One entry per package, keeping the most specific matching filter.
+            Map<String, ResolveInfo> bestInfo = new LinkedHashMap<>();
+            Map<String, Integer> bestSpec = new LinkedHashMap<>();
             for (ResolveInfo info : candidates) {
                 if (info == null || info.activityInfo == null) continue;
                 String pkg = info.activityInfo.packageName;
                 if (pkg == null || pkg.isEmpty() || pkg.equals(context.getPackageName())) continue;
                 if (!info.activityInfo.exported) continue;
-                if (byPackage.containsKey(pkg)) continue;
-
-                TwAppLinkVerifier.LinkState state = TwAppLinkVerifier.verify(context, pkg, host);
-                byPackage.put(pkg, new AppCandidate(
-                        pkg, loadAppLabel(pm, info), state, buildSafeExternalIntent(context, uri, pkg)));
+                int spec = hostSpecificity(info, host);
+                Integer prev = bestSpec.get(pkg);
+                if (prev == null || spec > prev) {
+                    bestSpec.put(pkg, spec);
+                    bestInfo.put(pkg, info);
+                }
             }
 
-            // Split into genuinely verified handlers and everything else.
-            // A verified App Link ALWAYS wins: an unverified app that merely declares a broad
-            // https filter (downloaders, link savers) must never be offered over the real app.
+            int maxSpec = 0;
+            for (int spec : bestSpec.values()) {
+                if (spec > maxSpec) maxSpec = spec;
+            }
+
             List<AppCandidate> verified = new ArrayList<>();
             List<AppCandidate> others = new ArrayList<>();
-            for (AppCandidate candidate : byPackage.values()) {
-                if (candidate.linkState == TwAppLinkVerifier.LinkState.VERIFIED
-                        || candidate.linkState == TwAppLinkVerifier.LinkState.SELECTED) {
+            for (Map.Entry<String, Integer> entry : bestSpec.entrySet()) {
+                String pkg = entry.getKey();
+                int spec = entry.getValue();
+                // When some app explicitly names this host, scheme-only apps are not real handlers
+                // for it (that is how Snaptube ends up hijacking youtube.com links).
+                if (maxSpec >= 2 && spec < maxSpec) continue;
+
+                ResolveInfo info = bestInfo.get(pkg);
+                TwAppLinkVerifier.LinkState state = TwAppLinkVerifier.verify(context, pkg, host);
+                AppCandidate candidate = new AppCandidate(
+                        pkg, loadAppLabel(pm, info), state,
+                        buildSafeExternalIntent(context, uri, pkg), spec >= 2);
+
+                if (state == TwAppLinkVerifier.LinkState.VERIFIED
+                        || state == TwAppLinkVerifier.LinkState.SELECTED) {
                     verified.add(candidate);
-                } else if (!browserPackages.contains(candidate.packageName)) {
+                } else if (!browserPackages.contains(pkg)) {
                     others.add(candidate);
                 }
             }
 
-            results = verified.isEmpty() ? others : verified;
+            if (!verified.isEmpty()) {
+                results = verified;
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && maxSpec >= 2) {
+                // Modern Android: only the app that names this host may claim it.
+                results = others;
+            } else if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+                results = others;
+            } else {
+                results = new ArrayList<>();
+            }
 
             Collections.sort(results, new Comparator<AppCandidate>() {
                 @Override
                 public int compare(AppCandidate a, AppCandidate b) {
+                    if (a.hostSpecific != b.hostSpecific) return a.hostSpecific ? -1 : 1;
                     int rankDiff = rankOf(a.linkState) - rankOf(b.linkState);
                     if (rankDiff != 0) return rankDiff;
                     return a.label.compareToIgnoreCase(b.label);
