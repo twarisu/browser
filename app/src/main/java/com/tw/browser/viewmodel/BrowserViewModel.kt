@@ -1288,6 +1288,10 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         showMessage("No installed app can open this link")
     }
 
+    override fun onDebugNote(message: String) {
+        showMessage(message)
+    }
+
     override fun onCreateChildWindow(parentTabId: String, isDialog: Boolean, isIncognito: Boolean): android.webkit.WebView? {
         val st = _uiState.value
         val parent = st.tabs.firstOrNull { it.id == parentTabId }

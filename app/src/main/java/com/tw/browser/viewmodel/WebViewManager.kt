@@ -69,6 +69,7 @@ interface WebViewCallbacks {
     fun onCreateChildWindow(parentTabId: String, isDialog: Boolean, isIncognito: Boolean): WebView?
     fun onCloseChildWindow(tabId: String)
     fun onPopupWindowBlocked(parentTabId: String)
+    fun onDebugNote(message: String)
 }
 
 class WebViewManager(
@@ -325,7 +326,7 @@ class WebViewManager(
                         reqUrl,
                         currentUrl,
                         request.isForMainFrame,
-                        wasChainUserInitiated,
+                        wasChainUserInitiated || hasUserGesture,
                         isOmniboxDirectLoad,
                         navState.isNavigatingBackOrForward,
                         isPost,
@@ -337,7 +338,15 @@ class WebViewManager(
                     )
 
                     return when (navResult.decision) {
-                        TwExternalNavigationHandler.Decision.STAY_IN_BROWSER -> false
+                        TwExternalNavigationHandler.Decision.STAY_IN_BROWSER -> {
+                            if (reqUrl.startsWith("https://") && hasUserGesture && !isOmniboxDirectLoad) {
+                                callbacks.onDebugNote(
+                                    "TW stay: chain=$wasChainUserInitiated gesture=$hasUserGesture " +
+                                        "redirect=${request.isRedirect} bf=${navState.isNavigatingBackOrForward}",
+                                )
+                            }
+                            false
+                        }
                         TwExternalNavigationHandler.Decision.LAUNCHED_EXTERNAL -> true
                         TwExternalNavigationHandler.Decision.PROMPT_USER,
                         TwExternalNavigationHandler.Decision.SHOW_CHOOSER -> {

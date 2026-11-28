@@ -16,7 +16,7 @@ import java.util.List;
 public final class TwNavigationStateMachine {
 
     private static final long CLIENT_REDIRECT_WINDOW_MS = 1400L;
-    private static final long GESTURE_VALID_WINDOW_MS = 1200L;
+    private static final long GESTURE_VALID_WINDOW_MS = 3000L;
     private static final long POPUP_BURST_COOLDOWN_MS = 900L;
     private static final int MAX_REDIRECT_CHAIN_HOPS = 8;
 
