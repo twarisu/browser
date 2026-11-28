@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <files-path name="tw_downloads" path="tw_downloads/" />
+    <cache-path name="tw_cache" path="." />
+    <external-path name="external_downloads" path="Download/" />
+</paths>
