@@ -438,6 +438,21 @@ class WebViewManager(
                     }
                 }
 
+                override fun onReceivedHttpError(
+                    view: WebView,
+                    request: WebResourceRequest,
+                    errorResponse: WebResourceResponse,
+                ) {
+                    if (!request.isForMainFrame) return
+                    val code = errorResponse.statusCode
+                    if (code < 400 || code == 401 || code == 407) return
+                    val url = request.url?.toString() ?: return
+                    if (url.startsWith("tw://") || url.startsWith("data:")) return
+                    val reason = errorResponse.reasonPhrase ?: ""
+                    val html = TwInternalPages.renderHttpErrorPage(url, code, reason, darkMode)
+                    view.loadDataWithBaseURL(url, html, "text/html", "UTF-8", url)
+                }
+
                 override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
                     handler.cancel()
                     val failingUrl = error.url ?: ""

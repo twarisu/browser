@@ -27,6 +27,7 @@ import com.tw.browser.data.TabGroup
 import com.tw.browser.engine.TwEngineBridge
 import com.tw.browser.engine.TwExternalNavigationHandler
 import com.tw.browser.engine.TwNativeCore
+import com.tw.browser.util.TwNotifications
 import com.tw.browser.engine.TwUrlParser
 import com.tw.browser.ui.theme.TabGroupColors
 import kotlinx.coroutines.Dispatchers
@@ -938,6 +939,18 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         _uiState.update { st -> st.copy(history = st.history.filterNot { it.id == item.id }) }
     }
 
+    fun setHomeSection(key: String, enabled: Boolean) {
+        updateSettings {
+            when (key) {
+                "shortcuts" -> it.copy(homeShowShortcuts = enabled)
+                "stats" -> it.copy(homeShowStats = enabled)
+                "recent" -> it.copy(homeShowRecent = enabled)
+                "bookmarks" -> it.copy(homeShowBookmarks = enabled)
+                else -> it
+            }
+        }
+    }
+
     fun completeOnboarding(engineName: String) {
         updateSettings {
             it.copy(
@@ -1275,6 +1288,9 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     }
 
     override fun onDownloadStarted(url: String, fileName: String, mimeType: String, contentLength: Long) {
+        if (_uiState.value.settings.notificationsEnabled) {
+            TwNotifications.notifyDownloadStarted(getApplication(), fileName)
+        }
         if (_uiState.value.settings.askWhereToSaveDownloads) {
             _uiState.update {
                 it.copy(

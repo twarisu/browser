@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -25,6 +26,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Article
+import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.Search
@@ -34,11 +38,14 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -57,12 +64,14 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.tw.browser.data.BookmarkItem
 import com.tw.browser.data.DefaultBrowserContent
+import com.tw.browser.data.HistoryItem
 import com.tw.browser.data.QuickShortcut
 import com.tw.browser.ui.components.IncognitoEmblem
 import com.tw.browser.ui.components.TwBrowserWordmark
 
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun StandardNewTabPage(
     searchEngineName: String,
@@ -74,287 +83,275 @@ fun StandardNewTabPage(
     onAddShortcut: (title: String, url: String) -> Unit,
     onRemoveShortcut: (String) -> Unit,
     onToggleDiscover: (Boolean) -> Unit,
+    recentHistory: List<HistoryItem> = emptyList(),
+    bookmarks: List<BookmarkItem> = emptyList(),
+    openTabCount: Int = 1,
+    blockedCount: Int = 0,
+    showShortcuts: Boolean = true,
+    showRecent: Boolean = true,
+    showBookmarks: Boolean = true,
+    showStats: Boolean = true,
+    onToggleSection: (String, Boolean) -> Unit = { _, _ -> },
+    onOpenHistory: () -> Unit = {},
+    onOpenBookmarks: () -> Unit = {},
 ) {
     var showAddDialog by remember { mutableStateOf(false) }
     var shortcutToDelete by remember { mutableStateOf<QuickShortcut?>(null) }
+    var showCustomize by remember { mutableStateOf(false) }
+
+    if (showCustomize) {
+        ModalBottomSheet(
+            onDismissRequest = { showCustomize = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = MaterialTheme.colorScheme.surface,
+        ) {
+            HomeCustomizeSheet(
+                showShortcuts = showShortcuts,
+                showRecent = showRecent,
+                showBookmarks = showBookmarks,
+                showStats = showStats,
+                showDiscover = showDiscoverFeed,
+                onToggleSection = onToggleSection,
+                onToggleDiscover = onToggleDiscover,
+                onDone = { showCustomize = false },
+            )
+        }
+    }
 
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background),
-        contentPadding = PaddingValues(bottom = 32.dp),
+        contentPadding = PaddingValues(bottom = 36.dp),
     ) {
         item {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 42.dp, bottom = 20.dp, start = 20.dp, end = 20.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                TwBrowserWordmark(showIcon = true)
-                Spacer(modifier = Modifier.height(24.dp))
+            Column(modifier = Modifier.fillMaxWidth()) {
+                // ---- Header: wordmark + customise ----
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 20.dp, end = 12.dp, top = 34.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TwBrowserWordmark(showIcon = true)
+                    Spacer(modifier = Modifier.weight(1f))
+                    IconButton(onClick = { showCustomize = true }) {
+                        Icon(
+                            imageVector = Icons.Outlined.Tune,
+                            contentDescription = "Customise home",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(21.dp),
+                        )
+                    }
+                }
 
-                // TW Material 3 Pill Search Bar
+                // ---- Greeting ----
+                Text(
+                    text = greetingText(),
+                    style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onBackground,
+                    modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 18.dp),
+                )
+                Text(
+                    text = "Where do you want to go?",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 4.dp),
+                )
+
+                Spacer(Modifier.height(18.dp))
+
+                // ---- Search pill ----
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(54.dp)
-                        .clip(RoundedCornerShape(27.dp))
-                        .clickable(onClick = onSearchBarClick),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        .padding(horizontal = 16.dp)
+                        .height(54.dp),
                     shape = RoundedCornerShape(27.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                    onClick = onSearchBarClick,
                 ) {
                     Row(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(horizontal = 18.dp),
+                        modifier = Modifier.padding(horizontal = 16.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.Search,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(22.dp),
+                            modifier = Modifier.size(20.dp),
                         )
-                        Spacer(modifier = Modifier.width(12.dp))
+                        Spacer(Modifier.width(12.dp))
                         Text(
                             text = "Search $searchEngineName or type URL",
-                            style = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp),
+                            style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f),
                         )
-                        IconButton(
-                            onClick = onVoiceSearchClick,
-                            modifier = Modifier.size(34.dp),
-                        ) {
+                        IconButton(onClick = onVoiceSearchClick, modifier = Modifier.size(32.dp)) {
                             Icon(
                                 imageVector = Icons.Outlined.Mic,
                                 contentDescription = "Voice search",
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(21.dp),
+                                modifier = Modifier.size(19.dp),
                             )
                         }
                     }
                 }
-            }
-        }
 
-        // TW 4-Column Most Visited / Quick Shortcuts Grid
-        item {
-            val allTiles = shortcuts.take(7)
-            val rows = (allTiles + listOf<QuickShortcut?>(null)).chunked(4)
-
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 6.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
-                rows.forEach { rowItems ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceEvenly,
-                    ) {
-                        rowItems.forEach { shortcut ->
-                            if (shortcut != null) {
-                                Column(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .clip(RoundedCornerShape(14.dp))
-                                        .combinedClickable(
-                                            onClick = { onOpenUrl(shortcut.url) },
-                                            onLongClick = { shortcutToDelete = shortcut },
-                                        )
-                                        .padding(vertical = 6.dp, horizontal = 4.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(48.dp)
-                                            .clip(CircleShape)
-                                            .background(MaterialTheme.colorScheme.surfaceVariant),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        val tint = Color(shortcut.colorArgb)
-                                        Box(
-                                            modifier = Modifier
-                                                .size(32.dp)
-                                                .clip(CircleShape)
-                                                .background(tint.copy(alpha = 0.16f)),
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            Text(
-                                                text = shortcut.title.take(1).uppercase(),
-                                                color = tint,
-                                                fontWeight = FontWeight.Bold,
-                                                fontSize = 15.sp,
-                                            )
-                                        }
-                                    }
-                                    Spacer(modifier = Modifier.height(6.dp))
-                                    Text(
-                                        text = shortcut.title,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        textAlign = TextAlign.Center,
-                                    )
-                                }
-                            } else {
-                                Column(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .clip(RoundedCornerShape(14.dp))
-                                        .clickable { showAddDialog = true }
-                                        .padding(vertical = 6.dp, horizontal = 4.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(48.dp)
-                                            .clip(CircleShape)
-                                            .background(MaterialTheme.colorScheme.surfaceVariant),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.Add,
-                                            contentDescription = "Add shortcut",
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                    }
-                                    Spacer(modifier = Modifier.height(6.dp))
-                                    Text(
-                                        text = "Add",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                    )
-                                }
-                            }
-                        }
-                        repeat(4 - rowItems.size) {
-                            Spacer(modifier = Modifier.weight(1f))
-                        }
-                    }
-                }
-            }
-        }
-
-        // Discover Section Header
-        item {
-            Spacer(modifier = Modifier.height(14.dp))
-            HorizontalDivider(
-                modifier = Modifier.padding(horizontal = 20.dp),
-                color = MaterialTheme.colorScheme.outlineVariant,
-                thickness = 0.6.dp,
-            )
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text(
-                    text = "Discover",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                TextButton(onClick = { onToggleDiscover(!showDiscoverFeed) }) {
-                    Icon(
-                        imageVector = if (showDiscoverFeed) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp),
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(if (showDiscoverFeed) "Turn off" else "Turn on")
-                }
-            }
-        }
-
-        if (showDiscoverFeed) {
-            items(DefaultBrowserContent.discoverArticles, key = { it.id }) { article ->
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 6.dp)
-                        .clickable { onOpenUrl(article.url) },
-                    shape = RoundedCornerShape(18.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                    ),
-                ) {
+                // ---- Stats strip ----
+                if (showStats) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(16.dp),
-                        verticalAlignment = Alignment.Top,
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        StatChip(text = "$openTabCount tab" + if (openTabCount == 1) "" else "s")
+                        StatChip(text = "$blockedCount blocked")
+                        Spacer(Modifier.weight(1f))
+                        Text(
+                            text = "History",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable(onClick = onOpenHistory)
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                        )
+                    }
+                }
+            }
+        }
+
+        // ---- Shortcuts ----
+        if (showShortcuts) {
+            item {
+                Column {
+                    SectionHeader(title = "Shortcuts")
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(18.dp),
+                    ) {
+                        items(shortcuts, key = { it.id }) { shortcut ->
+                            Column(
+                                modifier = Modifier
+                                    .width(64.dp)
+                                    .combinedClickable(
+                                        onClick = { onOpenUrl(shortcut.url) },
+                                        onLongClick = { shortcutToDelete = shortcut },
+                                    ),
+                                horizontalAlignment = Alignment.CenterHorizontally,
                             ) {
                                 Box(
                                     modifier = Modifier
-                                        .size(20.dp)
+                                        .size(52.dp)
                                         .clip(CircleShape)
-                                        .background(Color(article.accentArgb).copy(alpha = 0.16f)),
+                                        .background(MaterialTheme.colorScheme.surfaceVariant),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = shortcut.title.take(1).uppercase(),
+                                        style = MaterialTheme.typography.titleLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color(shortcut.colorArgb),
+                                    )
+                                }
+                                Spacer(Modifier.height(6.dp))
+                                Text(
+                                    text = shortcut.title,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                        item {
+                            Column(
+                                modifier = Modifier
+                                    .width(64.dp)
+                                    .clickable { showAddDialog = true },
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(52.dp)
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)),
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Outlined.Article,
-                                        contentDescription = null,
-                                        tint = Color(article.accentArgb),
-                                        modifier = Modifier.size(12.dp),
+                                        imageVector = Icons.Outlined.Add,
+                                        contentDescription = "Add shortcut",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(22.dp),
                                     )
                                 }
+                                Spacer(Modifier.height(6.dp))
                                 Text(
-                                    text = "${article.source} • ${article.timeAgo}",
-                                    style = MaterialTheme.typography.labelMedium,
+                                    text = "Add",
+                                    style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Text(
-                                text = article.title,
-                                style = MaterialTheme.typography.titleMedium.copy(fontSize = 15.5.sp, lineHeight = 21.sp),
-                                fontWeight = FontWeight.Medium,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 3,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Text(
-                                text = article.category,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Color(article.accentArgb),
-                                fontWeight = FontWeight.SemiBold,
-                            )
                         }
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Box(
-                            modifier = Modifier
-                                .size(56.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(Color(article.accentArgb).copy(alpha = 0.14f)),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.OpenInNew,
-                                contentDescription = null,
-                                tint = Color(article.accentArgb),
-                                modifier = Modifier.size(22.dp),
+                    }
+                }
+            }
+        }
+
+        // ---- Continue browsing ----
+        if (showRecent && recentHistory.isNotEmpty()) {
+            item {
+                Column {
+                    SectionHeader(title = "Continue browsing")
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        items(recentHistory.distinctBy { it.url }.take(10), key = { it.id }) { item ->
+                            DashboardCard(
+                                title = item.title.ifBlank { item.url },
+                                subtitle = item.url,
+                                badge = item.title.take(1).uppercase().ifBlank { "?" },
+                                onClick = { onOpenUrl(item.url) },
                             )
                         }
                     }
                 }
             }
         }
+
+        // ---- Bookmarks ----
+        if (showBookmarks && bookmarks.isNotEmpty()) {
+            item {
+                Column {
+                    SectionHeader(
+                        title = "Bookmarks",
+                        action = "See all",
+                        onAction = onOpenBookmarks,
+                    )
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        items(bookmarks.take(10), key = { it.id }) { item ->
+                            DashboardCard(
+                                title = item.title.ifBlank { item.url },
+                                subtitle = item.url,
+                                badge = item.title.take(1).uppercase().ifBlank { "?" },
+                                onClick = { onOpenUrl(item.url) },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        item { Spacer(Modifier.height(20.dp)) }
     }
 
     if (showAddDialog) {
@@ -364,34 +361,33 @@ fun StandardNewTabPage(
             onDismissRequest = { showAddDialog = false },
             title = { Text("Add shortcut") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column {
                     OutlinedTextField(
                         value = title,
                         onValueChange = { title = it },
                         label = { Text("Name") },
                         singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
                     )
+                    Spacer(Modifier.height(10.dp))
                     OutlinedTextField(
                         value = url,
                         onValueChange = { url = it },
                         label = { Text("URL") },
-                        placeholder = { Text("https://example.com") },
                         singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
                     )
                 }
             },
             confirmButton = {
-                Button(
+                TextButton(
                     onClick = {
                         if (url.isNotBlank()) {
-                            onAddShortcut(title, url)
-                            showAddDialog = false
+                            onAddShortcut(title.ifBlank { url }, url.trim())
                         }
+                        showAddDialog = false
                     },
-                    enabled = url.isNotBlank(),
-                ) {
-                    Text("Add")
-                }
+                ) { Text("Add") }
             },
             dismissButton = {
                 TextButton(onClick = { showAddDialog = false }) { Text("Cancel") }
@@ -399,23 +395,188 @@ fun StandardNewTabPage(
         )
     }
 
-    shortcutToDelete?.let { sc ->
+    shortcutToDelete?.let { target ->
         AlertDialog(
             onDismissRequest = { shortcutToDelete = null },
             title = { Text("Remove shortcut?") },
-            text = { Text("Remove \"${sc.title}\" from your New Tab page?") },
+            text = { Text(target.title) },
             confirmButton = {
-                Button(onClick = {
-                    onRemoveShortcut(sc.id)
-                    shortcutToDelete = null
-                }) {
-                    Text("Remove")
-                }
+                TextButton(
+                    onClick = {
+                        onRemoveShortcut(target.id)
+                        shortcutToDelete = null
+                    },
+                ) { Text("Remove") }
             },
             dismissButton = {
                 TextButton(onClick = { shortcutToDelete = null }) { Text("Cancel") }
             },
         )
+    }
+}
+
+private fun greetingText(): String {
+    val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+    return when (hour) {
+        in 4..11 -> "Good morning"
+        in 12..16 -> "Good afternoon"
+        in 17..21 -> "Good evening"
+        else -> "Late night browsing?"
+    }
+}
+
+@Composable
+private fun SectionHeader(title: String, action: String? = null, onAction: () -> Unit = {}) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 20.dp, end = 12.dp, top = 18.dp, bottom = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+            color = MaterialTheme.colorScheme.onBackground,
+        )
+        Spacer(Modifier.weight(1f))
+        if (action != null) {
+            Text(
+                text = action,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable(onClick = onAction)
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun StatChip(text: String) {
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+        )
+    }
+}
+
+@Composable
+private fun DashboardCard(
+    title: String,
+    subtitle: String,
+    badge: String,
+    onClick: () -> Unit,
+) {
+    Surface(
+        modifier = Modifier
+            .width(168.dp)
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+    ) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Box(
+                modifier = Modifier
+                    .size(30.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = badge,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun HomeCustomizeSheet(
+    showShortcuts: Boolean,
+    showRecent: Boolean,
+    showBookmarks: Boolean,
+    showStats: Boolean,
+    showDiscover: Boolean,
+    onToggleSection: (String, Boolean) -> Unit,
+    onToggleDiscover: (Boolean) -> Unit,
+    onDone: () -> Unit,
+) {
+    Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
+        Text(
+            text = "Customise home",
+            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = "Pick what shows up on your dashboard.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(14.dp))
+
+        CustomizeRow("Shortcuts", showShortcuts) { onToggleSection("shortcuts", it) }
+        CustomizeRow("Stats strip", showStats) { onToggleSection("stats", it) }
+        CustomizeRow("Continue browsing", showRecent) { onToggleSection("recent", it) }
+        CustomizeRow("Bookmarks", showBookmarks) { onToggleSection("bookmarks", it) }
+        CustomizeRow("Discover feed", showDiscover) { onToggleDiscover(it) }
+
+        Spacer(Modifier.height(16.dp))
+        Button(
+            onClick = onDone,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(50.dp),
+            shape = RoundedCornerShape(16.dp),
+        ) { Text("Done", fontWeight = FontWeight.SemiBold) }
+        Spacer(Modifier.height(24.dp))
+    }
+}
+
+@Composable
+private fun CustomizeRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1f),
+        )
+        Switch(checked = checked, onCheckedChange = onChange)
     }
 }
 

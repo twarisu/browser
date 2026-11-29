@@ -237,10 +237,85 @@ public final class TwInternalPages {
 
     @NonNull
     public static String renderOfflineErrorPage(@NonNull String failingUrl, @NonNull String errorDescription, boolean darkMode) {
+        String raw = errorDescription == null ? "" : errorDescription;
+        String lower = raw.toLowerCase(java.util.Locale.US);
+
+        String title;
+        String hint;
+        if (lower.contains("err_internet_disconnected") || lower.contains("err_network_changed")) {
+            title = "No internet connection";
+            hint = "Check your Wi-Fi or mobile data and try again.";
+        } else if (lower.contains("err_name_not_resolved") || lower.contains("err_name_resolution")) {
+            title = "Server not found";
+            hint = "We could not look up that address. Check the spelling of the URL.";
+        } else if (lower.contains("err_connection_timed_out") || lower.contains("err_timed_out")) {
+            title = "This site took too long to respond";
+            hint = "The server is not answering. Try again in a moment.";
+        } else if (lower.contains("err_connection_refused")) {
+            title = "Connection refused";
+            hint = "The site refused the connection. It may be down or blocking this network.";
+        } else if (lower.contains("err_connection_reset") || lower.contains("err_connection_closed")
+                || lower.contains("err_connection_aborted")) {
+            title = "Connection was reset";
+            hint = "The connection dropped while loading. Reload to try again.";
+        } else if (lower.contains("err_cert") || lower.contains("ssl") || lower.contains("certificate")) {
+            title = "Your connection is not private";
+            hint = "The site's security certificate is not trusted. Do not enter passwords or payment details here.";
+        } else if (lower.contains("err_blocked") || lower.contains("blocked by client")) {
+            title = "This page was blocked";
+            hint = "A tracker or ad blocker rule stopped this request.";
+        } else if (lower.contains("err_unsupported_scheme")) {
+            title = "This link cannot be opened";
+            hint = "No installed app or page can handle this type of address.";
+        } else if (lower.contains("err_file_not_found")) {
+            title = "File not found";
+            hint = "The file you were looking for is no longer on this device.";
+        } else if (lower.contains("err_too_many_redirects")) {
+            title = "This page isn't working";
+            hint = "The site redirected too many times. Clear cookies for this site and retry.";
+        } else if (lower.contains("err_empty_response")) {
+            title = "The site returned nothing";
+            hint = "The server closed the connection without sending any data.";
+        } else if (lower.contains("err_cache_miss")) {
+            title = "Page could not be loaded";
+            hint = "The page was not available in the cache. Reload to fetch it again.";
+        } else if (lower.contains("err_address_unreachable")) {
+            title = "This site can't be reached";
+            hint = "The address is unreachable from this network.";
+        } else {
+            title = "This site can't be reached";
+            hint = "Something went wrong while loading this page. Reload to try again.";
+        }
+
         return renderDinoPage(
                 darkMode,
-                "This site can't be reached",
-                failingUrl + " — " + errorDescription
+                title,
+                failingUrl + "\n\n" + hint + "\n\n" + raw
         );
+    }
+
+    /**
+     * Chrome-style page for a main-frame HTTP error status (404, 500, ...).
+     */
+    public static String renderHttpErrorPage(@NonNull String failingUrl, int statusCode, @NonNull String reason, boolean darkMode) {
+        String title;
+        String hint;
+        if (statusCode == 404) {
+            title = "This page could not be found";
+            hint = "The site returned 404. The page may have been moved or deleted.";
+        } else if (statusCode == 403) {
+            title = "Access denied";
+            hint = "The site returned 403. You may need to sign in, or the site is blocking this network.";
+        } else if (statusCode == 429) {
+            title = "Too many requests";
+            hint = "The site returned 429. Wait a minute before trying again.";
+        } else if (statusCode in 500..599) {
+            title = "This page isn't working";
+            hint = "The server returned $statusCode. It is a problem on their side, not yours.";
+        } else {
+            title = "This page can't be loaded";
+            hint = "The site returned HTTP $statusCode.";
+        }
+        return renderDinoPage(darkMode, title, failingUrl + "\n\n" + hint + "\n\n" + statusCode + " " + reason);
     }
 }

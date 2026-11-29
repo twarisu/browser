@@ -1,11 +1,14 @@
 package com.tw.browser
 
+import android.Manifest
 import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.print.PrintAttributes
 import android.print.PrintManager
@@ -16,6 +19,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.core.content.ContextCompat
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
@@ -149,6 +153,21 @@ fun TwBrowserApp(viewModel: BrowserViewModel) {
     val context = LocalContext.current
     val view = LocalView.current
     val snackbarHostState = remember { SnackbarHostState() }
+
+    // Chrome-style notifications: ask once, then post download/site alerts.
+    val notificationPermission = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { }
+    LaunchedEffect(Unit) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                context, Manifest.permission.POST_NOTIFICATIONS,
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) {
+                runCatching { notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS) }
+            }
+        }
+    }
 
     val activeTab = state.activeTab
     val isIncognito = activeTab?.isIncognito == true
@@ -413,6 +432,16 @@ fun TwBrowserApp(viewModel: BrowserViewModel) {
                                     onToggleDiscover = { enabled ->
                                         viewModel.updateSettings { it.copy(showDiscoverFeed = enabled) }
                                     },
+                                    recentHistory = state.history,
+                                    bookmarks = state.bookmarks,
+                                    openTabCount = state.tabs.size,
+                                    showShortcuts = state.settings.homeShowShortcuts,
+                                    showRecent = state.settings.homeShowRecent,
+                                    showBookmarks = state.settings.homeShowBookmarks,
+                                    showStats = state.settings.homeShowStats,
+                                    onToggleSection = viewModel::setHomeSection,
+                                    onOpenHistory = { viewModel.openOverlay(BrowserOverlay.HISTORY) },
+                                    onOpenBookmarks = { viewModel.openOverlay(BrowserOverlay.BOOKMARKS) },
                                 )
                             }
                         } else {
@@ -502,6 +531,7 @@ fun TwBrowserApp(viewModel: BrowserViewModel) {
                     activeTab = activeTab,
                     searchEngineName = state.settings.searchEngine.displayName,
                     suggestions = state.omniboxSuggestions,
+                    shortcuts = state.shortcuts,
                     onQueryChange = viewModel::updateOmniboxQuery,
                     onSubmit = viewModel::submitOmnibox,
                     onSuggestionClick = { suggestion ->
@@ -514,7 +544,15 @@ fun TwBrowserApp(viewModel: BrowserViewModel) {
                     },
                     onAppendSuggestion = { text -> viewModel.updateOmniboxQuery("$text ") },
                     onDeleteHistoryItem = viewModel::deleteHistoryByUrl,
+                    onShortcutClick = { shortcut ->
+                        viewModel.closeOverlay()
+                        viewModel.navigateActiveTab(shortcut.url)
+                    },
                     onVoiceSearchClick = launchVoiceSearch,
+                    onLensClick = {
+                        viewModel.closeOverlay()
+                        viewModel.navigateActiveTab("https://lens.google.com/")
+                    },
                     onCopyCurrentUrl = copyToClipboard,
                     onShareCurrentUrl = { url -> shareText(activeTab?.title ?: "TW BROWSER", url) },
                     onDismiss = viewModel::closeOverlay,
