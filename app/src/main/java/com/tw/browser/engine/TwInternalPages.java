@@ -309,7 +309,7 @@ public final class TwInternalPages {
         } else if (statusCode == 429) {
             title = "Too many requests";
             hint = "The site returned 429. Wait a minute before trying again.";
-        } else if (statusCode in 500..599) {
+        } else if (statusCode >= 500 && statusCode <= 599) {
             title = "This page isn't working";
             hint = "The server returned $statusCode. It is a problem on their side, not yours.";
         } else {
