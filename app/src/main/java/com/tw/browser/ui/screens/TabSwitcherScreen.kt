@@ -1211,7 +1211,7 @@ private fun ExpandedTabGroupDialog(
                                 }
                             },
                         )
-                        SwipeToDismissBox(state = dismissState, backgroundContent = {}) {
+                        SwipeToDismissBox(state = dismissState, modifier = Modifier.animateItem(), backgroundContent = {}) {
                             TabPreviewCard(
                                 tab = tab,
                                 group = group,
