@@ -78,6 +78,7 @@ data class BrowserUiState(
     val contextMenuTarget: ContextMenuTarget? = null,
     val snackbarMessage: String? = null,
     val undoStack: List<BrowserTab> = emptyList(),
+    val settingsLoaded: Boolean = false,
     val fullscreenVideo: FullscreenVideoState? = null,
     val tabSwitcherPage: Int = 0, // 0 = Standard, 1 = Incognito, 2 = Groups
     val isDarkResolved: Boolean = false,
@@ -146,7 +147,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
         viewModelScope.launch {
             repo.settingsFlow.collect { s ->
-                _uiState.update { it.copy(settings = s) }
+                _uiState.update { it.copy(settings = s, settingsLoaded = true) }
             }
         }
         viewModelScope.launch {

@@ -142,6 +142,19 @@ class MainActivity : ComponentActivity() {
 fun TwBrowserApp(viewModel: BrowserViewModel) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
 
+    // Nothing is drawn until DataStore has answered, otherwise the welcome screen
+    // flashes for a frame before the saved settings arrive.
+    if (!state.settingsLoaded) {
+        TwBrowserTheme(themeMode = ThemeMode.SYSTEM) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.background),
+            )
+        }
+        return
+    }
+
     // First run: welcome + search engine choice, before the browser shell is built.
     if (!state.settings.hasCompletedOnboarding) {
         TwBrowserTheme(

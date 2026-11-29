@@ -58,6 +58,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -125,7 +126,19 @@ fun StandardNewTabPage(
         contentPadding = PaddingValues(bottom = 36.dp),
     ) {
         item {
-            Column(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(
+                                MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
+                                MaterialTheme.colorScheme.primary.copy(alpha = 0.04f),
+                                MaterialTheme.colorScheme.background,
+                            ),
+                        ),
+                    ),
+            ) {
                 // ---- Header: wordmark + customise ----
                 Row(
                     modifier = Modifier
@@ -148,9 +161,12 @@ fun StandardNewTabPage(
                 // ---- Greeting ----
                 Text(
                     text = greetingText(),
-                    style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                    style = MaterialTheme.typography.headlineMedium.copy(
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = (-0.5).sp,
+                    ),
                     color = MaterialTheme.colorScheme.onBackground,
-                    modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 18.dp),
+                    modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 22.dp),
                 )
                 Text(
                     text = "Where do you want to go?",
@@ -168,7 +184,12 @@ fun StandardNewTabPage(
                         .padding(horizontal = 16.dp)
                         .height(54.dp),
                     shape = RoundedCornerShape(27.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = androidx.compose.foundation.BorderStroke(
+                        1.dp,
+                        MaterialTheme.colorScheme.outlineVariant,
+                    ),
+                    shadowElevation = 2.dp,
                     onClick = onSearchBarClick,
                 ) {
                     Row(
