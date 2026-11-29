@@ -27,6 +27,7 @@ import com.tw.browser.data.TabGroup
 import com.tw.browser.engine.TwEngineBridge
 import com.tw.browser.engine.TwExternalNavigationHandler
 import com.tw.browser.engine.TwNativeCore
+import com.tw.browser.util.TwHaptics
 import com.tw.browser.util.TwNotifications
 import com.tw.browser.engine.TwUrlParser
 import com.tw.browser.ui.theme.TabGroupColors
@@ -76,7 +77,7 @@ data class BrowserUiState(
     val isDeleteDataDialogOpen: Boolean = false,
     val contextMenuTarget: ContextMenuTarget? = null,
     val snackbarMessage: String? = null,
-    val undoTab: BrowserTab? = null,
+    val undoStack: List<BrowserTab> = emptyList(),
     val fullscreenVideo: FullscreenVideoState? = null,
     val tabSwitcherPage: Int = 0, // 0 = Standard, 1 = Incognito, 2 = Groups
     val isDarkResolved: Boolean = false,
@@ -437,6 +438,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     fun closeTab(tabId: String) {
         val st = _uiState.value
         val target = st.tabs.firstOrNull { it.id == tabId } ?: return
+        TwHaptics.confirm(getApplication())
         webViewManager.destroyTab(tabId, target.isIncognito)
 
         if (!target.isIncognito && !target.isNewTab) {
@@ -445,17 +447,12 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             viewModelScope.launch { repo.saveRecentClosed(updatedClosed) }
         }
 
-        val remaining = st.tabs.filterNot { it.id == tabId }
-        val nextTabs = if (remaining.isEmpty()) {
-            listOf(BrowserTab(id = newId("tab")))
-        } else {
-            remaining
-        }
+        val nextTabs = st.tabs.filterNot { it.id == tabId }
         val nextActiveId = if (st.activeTabId == tabId) {
             // If closing a child/popup tab, restore its intact parent opener tab first (exact Chrome behavior!)
             val parentStillOpen = target.openerTabId?.let { pid -> nextTabs.firstOrNull { it.id == pid } }
             val sameMode = nextTabs.lastOrNull { it.isIncognito == target.isIncognito }
-            (parentStillOpen ?: sameMode ?: nextTabs.last()).id
+            (parentStillOpen ?: sameMode ?: nextTabs.lastOrNull())?.id ?: ""
         } else {
             st.activeTabId
         }
@@ -466,15 +463,16 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 tabs = nextTabs,
                 tabGroups = it.tabGroups.filter { g -> g.id in activeGroupIds },
                 activeTabId = nextActiveId,
-                undoTab = if (!target.isIncognito) target else null,
+                undoStack = if (!target.isIncognito) (it.undoStack + target).takeLast(10) else it.undoStack,
                 snackbarMessage = "Closed ${target.title.take(28)}",
             )
         }
     }
 
     fun undoCloseTab() {
-        val tab = _uiState.value.undoTab ?: return
-        _uiState.update { it.copy(undoTab = null, snackbarMessage = null) }
+        val stack = _uiState.value.undoStack
+        val tab = stack.lastOrNull() ?: return
+        _uiState.update { it.copy(undoStack = stack.dropLast(1), snackbarMessage = null) }
         val groupStillExists = tab.groupId != null && _uiState.value.tabGroups.any { it.id == tab.groupId }
         openNewTab(url = tab.url, incognito = tab.isIncognito, groupId = if (groupStillExists) tab.groupId else null, switchToTab = true)
     }
@@ -484,13 +482,13 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         val toClose = st.tabs.filter { it.isIncognito == incognitoOnly }
         toClose.forEach { webViewManager.destroyTab(it.id, it.isIncognito) }
         val remaining = st.tabs.filterNot { it.isIncognito == incognitoOnly }
-        val nextTabs = if (remaining.isEmpty()) listOf(BrowserTab(id = newId("tab"))) else remaining
+        val nextTabs = remaining
         val activeGroupIds = nextTabs.mapNotNull { it.groupId }.toSet()
         _uiState.update {
             it.copy(
                 tabs = nextTabs,
                 tabGroups = it.tabGroups.filter { g -> g.id in activeGroupIds },
-                activeTabId = nextTabs.last().id,
+                activeTabId = nextTabs.lastOrNull()?.id ?: "",
                 snackbarMessage = if (incognitoOnly) "Closed all Incognito tabs" else "Closed all tabs",
             )
         }
@@ -939,6 +937,20 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         _uiState.update { st -> st.copy(history = st.history.filterNot { it.id == item.id }) }
     }
 
+    /** Pressing edit on the current page should bring back the search terms, not the URL. */
+    fun queryForEdit(url: String): String {
+        return try {
+            val uri = android.net.Uri.parse(url)
+            val query = uri.getQueryParameter("q")
+                ?: uri.getQueryParameter("query")
+                ?: uri.getQueryParameter("p")
+                ?: uri.getQueryParameter("text")
+            if (!query.isNullOrBlank()) query else url
+        } catch (t: Throwable) {
+            url
+        }
+    }
+
     fun setHomeSection(key: String, enabled: Boolean) {
         updateSettings {
             when (key) {
@@ -1220,7 +1232,8 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun consumeSnackbar() {
-        _uiState.update { it.copy(snackbarMessage = null, undoTab = null) }
+        // Keep undoStack: a later undo must not erase the earlier ones.
+        _uiState.update { it.copy(snackbarMessage = null) }
     }
 
     // --- WebViewCallbacks ---

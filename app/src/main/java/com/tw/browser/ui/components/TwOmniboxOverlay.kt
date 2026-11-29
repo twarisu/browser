@@ -9,6 +9,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -44,7 +45,6 @@ import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Mic
 import androidx.compose.material.icons.outlined.NorthWest
-import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Share
@@ -71,6 +71,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -98,9 +99,9 @@ fun TwOmniboxOverlay(
     onDeleteHistoryItem: (String) -> Unit,
     onShortcutClick: (QuickShortcut) -> Unit,
     onVoiceSearchClick: () -> Unit,
-    onLensClick: () -> Unit,
     onCopyCurrentUrl: (String) -> Unit,
     onShareCurrentUrl: (String) -> Unit,
+    onEditCurrentUrl: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val focusRequester = remember { FocusRequester() }
@@ -154,7 +155,13 @@ fun TwOmniboxOverlay(
                             size = 20.dp,
                         )
                     } else {
-                        SearchEngineBadge(name = searchEngineName)
+                        Image(
+                            painter = painterResource(id = com.tw.browser.R.drawable.ic_tw_browser_logo),
+                            contentDescription = null,
+                            modifier = Modifier
+                                .size(26.dp)
+                                .clip(CircleShape),
+                        )
                     }
                     Spacer(modifier = Modifier.width(10.dp))
 
@@ -212,15 +219,6 @@ fun TwOmniboxOverlay(
                                 modifier = Modifier.size(20.dp),
                             )
                         }
-                        Spacer(modifier = Modifier.width(2.dp))
-                        IconButton(onClick = onLensClick, modifier = Modifier.size(32.dp)) {
-                            Icon(
-                                imageVector = Icons.Outlined.PhotoCamera,
-                                contentDescription = "Search with Lens",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(20.dp),
-                            )
-                        }
                     }
                 }
                 Spacer(modifier = Modifier.width(4.dp))
@@ -268,7 +266,7 @@ fun TwOmniboxOverlay(
                         IconButton(onClick = { activeTab?.url?.let(onCopyCurrentUrl) }) {
                             Icon(Icons.Outlined.ContentCopy, contentDescription = "Copy", modifier = Modifier.size(19.dp))
                         }
-                        IconButton(onClick = { activeTab?.url?.let(onQueryChange) }) {
+                        IconButton(onClick = onEditCurrentUrl) {
                             Icon(Icons.Outlined.Edit, contentDescription = "Edit URL", modifier = Modifier.size(19.dp))
                         }
                     }
@@ -447,14 +445,22 @@ private fun ClipboardChip(text: String, onPaste: () -> Unit) {
                 modifier = Modifier.size(18.dp),
             )
             Spacer(Modifier.width(12.dp))
-            Text(
-                text = text.replace("\n", " "),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Text that you copied",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = text.replace("\n", " "),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
             IconButton(onClick = onPaste, modifier = Modifier.size(32.dp)) {
                 Icon(
                     imageVector = Icons.Outlined.Visibility,

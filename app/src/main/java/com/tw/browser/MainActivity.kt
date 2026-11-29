@@ -99,6 +99,8 @@ import com.tw.browser.ui.screens.IncognitoNewTabPage
 import com.tw.browser.ui.screens.RecentTabsScreen
 import com.tw.browser.ui.screens.SettingsScreen
 import com.tw.browser.ui.screens.TwOnboardingScreen
+import kotlinx.coroutines.withTimeoutOrNull
+import com.tw.browser.util.TwHaptics
 import com.tw.browser.ui.screens.StandardNewTabPage
 import com.tw.browser.ui.theme.ThemeMode
 import com.tw.browser.ui.theme.TwBrowserTheme
@@ -287,15 +289,18 @@ fun TwBrowserApp(viewModel: BrowserViewModel) {
     }
 
     // TW-style Snackbar with UNDO for closed tabs
-    LaunchedEffect(state.snackbarMessage, state.undoTab) {
+    LaunchedEffect(state.snackbarMessage, state.undoStack.size) {
         val msg = state.snackbarMessage ?: return@LaunchedEffect
-        val actionLabel = if (state.undoTab != null) "UNDO" else null
-        val res = snackbarHostState.showSnackbar(
-            message = msg,
-            actionLabel = actionLabel,
-            duration = SnackbarDuration.Short,
-        )
-        if (res == SnackbarResult.ActionPerformed && state.undoTab != null) {
+        val canUndo = state.undoStack.isNotEmpty()
+        val actionLabel = if (canUndo) "UNDO" else null
+        val res = withTimeoutOrNull(5000) {
+            snackbarHostState.showSnackbar(
+                message = msg,
+                actionLabel = actionLabel,
+                duration = SnackbarDuration.Indefinite,
+            )
+        }
+        if (res == SnackbarResult.ActionPerformed && canUndo) {
             viewModel.undoCloseTab()
         } else {
             viewModel.consumeSnackbar()
@@ -543,18 +548,22 @@ fun TwBrowserApp(viewModel: BrowserViewModel) {
                         }
                     },
                     onAppendSuggestion = { text -> viewModel.updateOmniboxQuery("$text ") },
-                    onDeleteHistoryItem = viewModel::deleteHistoryByUrl,
+                    onDeleteHistoryItem = { url ->
+                        TwHaptics.tap(context)
+                        viewModel.deleteHistoryByUrl(url)
+                    },
                     onShortcutClick = { shortcut ->
                         viewModel.closeOverlay()
                         viewModel.navigateActiveTab(shortcut.url)
                     },
                     onVoiceSearchClick = launchVoiceSearch,
-                    onLensClick = {
-                        viewModel.closeOverlay()
-                        viewModel.navigateActiveTab("https://lens.google.com/")
-                    },
                     onCopyCurrentUrl = copyToClipboard,
                     onShareCurrentUrl = { url -> shareText(activeTab?.title ?: "TW BROWSER", url) },
+                    onEditCurrentUrl = {
+                        activeTab?.url?.let { url ->
+                            viewModel.updateOmniboxQuery(viewModel.queryForEdit(url))
+                        }
+                    },
                     onDismiss = viewModel::closeOverlay,
                 )
             }
